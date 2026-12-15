@@ -1,31 +1,43 @@
-# O Jornal da Manhã
+# O Jornal da Manhã (jornal-diario)
 
-Todo dia às 5h30 (Brasília) o GitHub lê CNN Brasil, ge e Fox News, o Gemini escolhe as notícias mais importantes, traduz e resume em português, e uma primeira página de jornal com fotos é publicada num link fixo.
+Jornal automático diário: todo dia de manhã, um workflow do GitHub Actions
+lê feeds RSS de notícias, o Gemini escolhe, traduz e resume as mais
+importantes em português, e uma primeira página de jornal com fotos é
+publicada num link fixo.
 
-## Instalação (uma vez só, uns 15 minutos)
+**Edição do dia:** https://rbsaless.github.io/jornal-diario/
 
-1. **Chave do Gemini**: entre em https://aistudio.google.com/apikey e crie uma chave gratuita.
-2. **Repositório**: no GitHub, crie um repositório **público** novo (por exemplo `meu-jornal`).
-3. **Subir os arquivos**: use "Add file > Upload files" e arraste o conteúdo desta pasta, incluindo a pasta `.github`. Se o navegador não mostrar pastas ocultas, crie o arquivo `.github/workflows/jornal.yml` pelo botão "Create new file" digitando o caminho completo e colando o conteúdo.
-4. **Guardar a chave**: em *Settings > Secrets and variables > Actions > New repository secret*, crie `GEMINI_API_KEY` e cole a chave.
-5. **Ligar o site**: em *Settings > Pages*, escolha *Deploy from a branch*, branch `main`, pasta `/docs`.
-6. **Testar agora**: aba *Actions > Jornal diário > Run workflow*. Em cerca de 1 minuto o arquivo `docs/index.html` aparece.
-7. **Seu link**: `https://SEU-USUARIO.github.io/meu-jornal/`. Salve nos favoritos ou na tela inicial do celular.
+## Como funciona
 
-## Mudar fontes e tamanho
+1. O GitHub Actions roda `gerar_jornal.py` no horário agendado
+   (`.github/workflows/jornal.yml`, com botão "Run workflow" para testar).
+2. O script lê as fontes configuradas em `fontes.json` (entre elas CNN
+   Brasil, ge, Fox News, Reuters, Al Jazeera, Space.com, NASA e Wired),
+   com página alternativa ("plano B") quando o RSS de uma fonte falha.
+3. O Gemini seleciona e resume as notícias seguindo a orientação editorial
+   definida em `fontes.json`.
+4. O resultado é gerado em `docs/index.html`, publicado via GitHub Pages,
+   e as edições antigas ficam arquivadas em `docs/edicoes/`.
+5. Se o Gemini ou todas as fontes falharem, a edição anterior continua no ar.
 
-Edite `fontes.json` direto no site do GitHub:
+## Tecnologias
 
-- `total_itens`: quantas notícias entram na página (padrão 24).
-- `horas_recentes`: só entram notícias das últimas X horas.
-- `fontes`: para cada uma, `nome` e `url` do feed RSS. O campo `plano_b` é uma página usada se o RSS falhar.
+- Python 3.12, só biblioteca padrão (sem dependências para instalar)
+- GitHub Actions (agendamento e publicação) e GitHub Pages (hospedagem)
+- API do Gemini para seleção, tradução e resumo das notícias
+- Feeds RSS como fonte de dados
 
-## Se algo der errado
+## Como rodar a sua própria cópia
 
-- **A edição não atualizou**: o script mantém a edição anterior no ar se o Gemini ou todas as fontes falharem. Veja o motivo na aba *Actions*, no último run.
-- **Erro 429 ou limite**: o plano gratuito do Gemini tem limite por minuto e por dia. Uma execução por dia costuma ficar bem abaixo.
-- **Modelo do Gemini fora do ar ou trocado**: crie a variável de ambiente `GEMINI_MODEL` no workflow, ou troque o nome padrão em `gerar_jornal.py` (hoje `gemini-2.5-flash`).
-- **Feed do ge sem fotos ou vazio**: é a fonte mais frágil. O script tenta o RSS e cai para a leitura da página.
-- **Horário**: o agendador do GitHub pode atrasar alguns minutos nos horários de pico.
+1. Crie uma chave gratuita do Gemini em https://aistudio.google.com/apikey
+2. Crie um repositório público e suba os arquivos, incluindo a pasta
+   `.github`.
+3. Em *Settings > Secrets and variables > Actions*, crie o segredo
+   `GEMINI_API_KEY` com a sua chave.
+4. Em *Settings > Pages*, escolha *Deploy from a branch*, branch `main`,
+   pasta `/docs`.
+5. Teste em *Actions > Jornal diário > Run workflow*. Seu jornal fica em
+   `https://SEU-USUARIO.github.io/SEU-REPOSITORIO/`.
 
-As edições antigas ficam guardadas em `docs/edicoes/AAAA-MM-DD.html`.
+Para mudar fontes e tamanho da edição, edite `fontes.json` (total de itens,
+janela de horas recentes e a lista de feeds).
