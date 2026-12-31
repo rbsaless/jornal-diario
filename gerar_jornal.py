@@ -141,6 +141,7 @@ def prompt(itens, n, capa):
 Pick up to {n} items worth publishing, in strict order of importance. The first {capa} form the front page; the rest fill the section tabs, so they must still be relevant but can be less important.
 The FIRST item must be the main headline of the day: the single most consequential story, preferably the event several major sources lead with. Do not lead with a niche or curiosity story when a major event exists.
 Section quotas (counting each story in its section; a Brazil-related story also counts for Brazil): {cotas}. Culture and Video have no minimum. Treat every section equally and put each section's leading stories as high as possible, so they top their own tab instead of being buried.
+The front page (the first {capa} items) must be MIXED across sections, in order of importance: never group the front page by section and never let one section dominate it (at most 5 stories from any single section among the first {capa}). No section gets special treatment on the front page.
 Remove duplicates (the same event from different sources: keep only one), cut noise, sensationalism and trivia, and balance the topics without letting any single source dominate.
 Publisher's guidance for the front page: {orient}
 Write EVERYTHING in English (translate Portuguese items), staying faithful to the original and without inventing facts. Items marked VIDEO are YouTube videos: use the Video section and say what the video is about.
@@ -652,6 +653,8 @@ def painel_todas(todas, agora):
 
 
 def pagina(itens, agora, todas=None):
+    # garantia final: a capa sai misturada mesmo se a seleção vier agrupada
+    itens = ordenar_capa(itens)
     quando = f"{DIAS[agora.weekday()]}, {MESES[agora.month - 1]} {agora.day}, {agora.year}"
     for it in itens:
         it["secao"] = canonica(it.get("secao"))
@@ -711,6 +714,71 @@ def contagem_secoes(finais):
         for s in [it["secao"]] + it.get("tambem", []):
             cont[s] = cont.get(s, 0) + 1
     return cont
+
+
+def ordenar_capa(finais, tamanho=None, teto=5):
+    """Ordem da Front page garantida por código, não só pelo prompt.
+
+    O item 1 continua sendo a manchete principal do dia (o primeiro da
+    seleção). As posições seguintes da capa (primeiros `tamanho`, padrão
+    total_itens=30) são distribuídas entre as seções: nenhuma seção passa
+    de `teto` histórias na capa e nenhuma seção aparece duas vezes seguidas
+    enquanto houver alternativa — a capa nunca sai agrupada por seção nem
+    dominada por uma só, e nenhuma seção tem tratamento especial.
+    A ordem editorial original continua pesando: cada repetição de uma
+    seção já presente na capa custa uma penalidade, então uma história
+    importante de uma seção repetida ainda entra, só não em bloco.
+    O restante da lista também é intercalado (sem blocos de uma seção só),
+    o que mantém as abas na mesma ordem relativa dentro de cada seção.
+    As cotas mínimas das abas não mudam: isto só reordena, não corta nada.
+    Se faltar coleta de outras seções, o teto é relaxado para não deixar
+    a capa curta."""
+    if len(finais) < 2:
+        return list(finais)
+    tamanho = min(tamanho or OPC.get("total_itens", 30), len(finais))
+    teto = int(OPC.get("teto_secao_capa", teto))
+    penalidade = 20
+
+    def secao(it):
+        return canonica(it.get("secao"))
+
+    # idempotente: capa já misturada e dentro do teto não é reordenada
+    # (main() ordena e pagina() confere; a segunda passada não desloca nada)
+    capa_atual = [secao(it) for it in finais[:tamanho]]
+    cont_atual = {}
+    for s in capa_atual:
+        cont_atual[s] = cont_atual.get(s, 0) + 1
+    if (max(cont_atual.values(), default=0) <= teto
+            and all(a != b for a, b in zip(capa_atual, capa_atual[1:]))):
+        # capa preservada como está; só o restante é intercalado abaixo
+        ordenados = list(finais[:tamanho])
+        restantes = list(enumerate(finais))[tamanho:]
+        cont_capa = cont_atual
+    else:
+        restantes = list(enumerate(finais))
+        ordenados = [restantes.pop(0)[1]]  # manchete principal do dia
+        cont_capa = {secao(ordenados[0]): 1}
+    while len(ordenados) < tamanho and restantes:
+        ultima = secao(ordenados[-1])
+        elegiveis = [(n, it) for n, it in restantes
+                     if cont_capa.get(secao(it), 0) < teto and secao(it) != ultima]
+        if not elegiveis:  # só restou a mesma seção: relaxa o "não repetir"
+            elegiveis = [(n, it) for n, it in restantes if cont_capa.get(secao(it), 0) < teto]
+        if not elegiveis:  # coleta curta demais: relaxa o teto, capa não fica curta
+            elegiveis = restantes
+        escolhido = min(elegiveis, key=lambda par: (par[0] + penalidade * cont_capa.get(secao(par[1]), 0), par[0]))
+        restantes.remove(escolhido)
+        ordenados.append(escolhido[1])
+        cont_capa[secao(escolhido[1])] = cont_capa.get(secao(escolhido[1]), 0) + 1
+    # restante intercalado: penaliza seção que já apareceu nas últimas 12
+    while restantes:
+        recentes = [secao(it) for it in ordenados[-12:]]
+        ultima = secao(ordenados[-1])
+        elegiveis = [(n, it) for n, it in restantes if secao(it) != ultima] or restantes
+        escolhido = min(elegiveis, key=lambda par: (par[0] + penalidade * recentes.count(secao(par[1])), par[0]))
+        restantes.remove(escolhido)
+        ordenados.append(escolhido[1])
+    return ordenados
 
 
 def completar_cotas(finais, coletados, ids_usados):
@@ -846,11 +914,19 @@ def main():
     ids_usados = {i["id"] for i in finais}
     novos = completar_cotas(finais, coletados, ids_usados)
     if novos:
-        # entram logo depois da capa: no topo das suas abas, sem mexer na Front page
-        corte = min(OPC["total_itens"], len(finais))
-        finais[corte:corte] = novos
+        # cotas entram no fim da lista editorial; quem monta a capa misturada
+        # é ordenar_capa(), então nenhum bloco de seção sobe para a capa
+        finais += novos
         resto = [i for i in resto if i["id"] not in ids_usados]
     print(f"Selecionadas: {len(finais)} | por seção: {contagem_secoes(finais)}")
+    # editoriais continuam sendo as histórias mais importantes da seleção,
+    # antes de a capa ser misturada por seção
+    cand_editoriais = [i for i in finais if not i.get("video")][:3]
+    finais = ordenar_capa(finais)
+    capa_cont = {}
+    for it in finais[:OPC["total_itens"]]:
+        capa_cont[it["secao"]] = capa_cont.get(it["secao"], 0) + 1
+    print(f"Capa (primeiros {OPC['total_itens']}) por seção: {capa_cont}")
     titulos = {i["id"]: i["titulo"] for i in finais}
     for it in resto:
         titulos[it["id"]] = extra.get(it["id"], {}).get("titulo") or it["titulo"]
@@ -870,7 +946,7 @@ def main():
     edit = {}
     if n_ed:
         try:
-            cand = [i for i in finais if not i.get("video")][:n_ed]
+            cand = cand_editoriais[:n_ed]
             for e in gemini(prompt_editorial(cand)):
                 try:
                     edit[int(re.sub(r"\D", "", str(e.get("id"))))] = (e.get("editorial") or "").strip()

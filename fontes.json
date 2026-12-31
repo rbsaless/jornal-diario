@@ -17,10 +17,11 @@
       "World": 15
     },
     "obrigatorias_por_fonte": 3,
-    "orientacao_editorial": "The FIRST item must be the single most consequential story of the day: the main headline. Prefer the event that several major sources lead with, with the widest real-world impact; never lead with a niche, local or curiosity story when a major event exists. The first 6 items must include the main headline of the day and the leading stories of Brazil, World/Politics, Koreas, Space and Technology. Spread the 30 front-page items roughly like this: Brazil about 4; Koreas (North and South Korea) about 4; Space and Science about 3; Technology and artificial intelligence about 3; Sports about 3; Video about 2; the rest in politics, world and economy. From Al Jazeera, prefer the Middle East, Africa and Asia. Every section tab is treated equally: each section needs at least 15 stories, except Culture and Video, which stay as they are.",
+    "orientacao_editorial": "The FIRST item must be the single most consequential story of the day: the main headline. Prefer the event that several major sources lead with, with the widest real-world impact; never lead with a niche, local or curiosity story when a major event exists. The front page (first 30 items) must be MIXED across sections in order of importance: never group it by section, no section gets special treatment on the front page, and at most 5 of the first 30 may come from any single section. Spread the 30 front-page items roughly like this: Brazil about 4; Koreas (North and South Korea) about 4; Space and Science about 3; Technology and artificial intelligence about 3; Sports about 3; Video about 2; the rest in politics, world, economy and health. From Al Jazeera, prefer the Middle East, Africa and Asia. Every section tab is treated equally: each section needs at least 15 stories, except Culture and Video, which stay as they are.",
     "titulo": "The Morning Paper",
     "total_abas": 170,
-    "total_itens": 30
+    "total_itens": 30,
+    "teto_secao_capa": 5
   },
   "fontes": [
     {
