@@ -14,14 +14,16 @@
       "Space": 15,
       "Sports": 15,
       "Technology": 15,
-      "World": 15
+      "World": 15,
+      "Cinema": 15
     },
     "obrigatorias_por_fonte": 3,
     "orientacao_editorial": "The FIRST item must be the single most consequential story of the day: the main headline. Prefer the event that several major sources lead with, with the widest real-world impact; never lead with a niche, local or curiosity story when a major event exists. The front page (first 30 items) must be MIXED across sections in order of importance: never group it by section, no section gets special treatment on the front page, and at most 5 of the first 30 may come from any single section. Spread the 30 front-page items roughly like this: Brazil about 4; Koreas (North and South Korea) about 4; Space and Science about 3; Technology and artificial intelligence about 3; Sports about 3; Video about 2; the rest in politics, world, economy and health. From Al Jazeera, prefer the Middle East, Africa and Asia. Every section tab is treated equally: each section needs at least 15 stories, except Culture and Video, which stay as they are.",
     "titulo": "The Morning Paper",
     "total_abas": 170,
     "total_itens": 30,
-    "teto_secao_capa": 5
+    "teto_secao_capa": 5,
+    "fracao_ia_technology": 0.5
   },
   "fontes": [
     {
@@ -52,10 +54,11 @@
       "url": "https://news.google.com/rss/search?q=when:24h+site:reuters.com&hl=en-US&gl=US&ceid=US:en"
     },
     {
-      "max": 12,
+      "max": 18,
       "nome": "Reuters",
       "secao": "Technology",
-      "url": "https://news.google.com/rss/search?q=when:24h+site:reuters.com+%22artificial+intelligence%22&hl=en-US&gl=US&ceid=US:en"
+      "url": "https://news.google.com/rss/search?q=when:24h+site:reuters.com+%22artificial+intelligence%22&hl=en-US&gl=US&ceid=US:en",
+      "ia": true
     },
     {
       "nome": "Reuters",
@@ -124,10 +127,11 @@
       "url": "https://www.wired.com/feed/rss"
     },
     {
-      "max": 12,
+      "max": 18,
       "nome": "AI News",
       "secao": "Technology",
-      "url": "https://www.artificialintelligence-news.com/feed/rss/"
+      "url": "https://www.artificialintelligence-news.com/feed/rss/",
+      "ia": true
     },
     {
       "max": 18,
@@ -206,6 +210,99 @@
       "nome": "SpaceX",
       "secao": "Video",
       "youtube": "@SpaceX"
+    },
+    {
+      "nome": "OpenAI",
+      "url": "https://openai.com/news/rss.xml",
+      "max": 12,
+      "horas": 336,
+      "secao": "Technology",
+      "ia": true,
+      "obrigatorias": 2
+    },
+    {
+      "nome": "Google DeepMind",
+      "url": "https://deepmind.google/blog/rss.xml",
+      "max": 10,
+      "horas": 336,
+      "secao": "Technology",
+      "ia": true,
+      "obrigatorias": 2
+    },
+    {
+      "nome": "Google AI",
+      "url": "https://blog.google/technology/ai/rss/",
+      "max": 10,
+      "horas": 336,
+      "secao": "Technology",
+      "ia": true,
+      "obrigatorias": 2
+    },
+    {
+      "nome": "Hugging Face",
+      "url": "https://huggingface.co/blog/feed.xml",
+      "max": 10,
+      "horas": 336,
+      "secao": "Technology",
+      "ia": true,
+      "obrigatorias": 2
+    },
+    {
+      "nome": "The Decoder",
+      "url": "https://the-decoder.com/feed/",
+      "max": 14,
+      "horas": 96,
+      "secao": "Technology",
+      "ia": true
+    },
+    {
+      "nome": "Variety",
+      "url": "https://variety.com/feed/",
+      "max": 14,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "Hollywood Reporter",
+      "url": "https://www.hollywoodreporter.com/feed/",
+      "max": 14,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "Deadline",
+      "url": "https://deadline.com/feed/",
+      "max": 14,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "IndieWire",
+      "url": "https://www.indiewire.com/feed/",
+      "max": 12,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "Collider",
+      "url": "https://collider.com/feed/",
+      "max": 12,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "Screen Rant",
+      "url": "https://screenrant.com/feed/",
+      "max": 12,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "ComingSoon",
+      "url": "https://www.comingsoon.net/feed",
+      "max": 14,
+      "horas": 168,
+      "secao": "Cinema"
     }
   ]
 }
