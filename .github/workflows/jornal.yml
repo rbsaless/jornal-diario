@@ -2,8 +2,15 @@ name: Jornal diário
 
 on:
   schedule:
-    - cron: "47 1 * * *"   # 08:30 UTC = 05:30 em Brasília
+    # Brasília é UTC-3. O robô começa 30 min antes para a edição sair no horário.
+    - cron: "30 8 * * *"    # 08:30 UTC = 05:30 em Brasília -> edição das 6h
+    - cron: "30 20 * * *"   # 20:30 UTC = 17:30 em Brasília -> edição das 18h
   workflow_dispatch:        # botão "Run workflow" para testar na hora
+    inputs:
+      teste:
+        description: "Teste: gera e publica na branch, sem avisar no Telegram nem gerar podcast"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -18,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Gerar a edição do dia
+      - name: Gerar a edição
         run: python gerar_jornal.py
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -27,17 +34,21 @@ jobs:
           git config user.name "jornal-bot"
           git config user.email "jornal-bot@users.noreply.github.com"
           git add docs
-          git commit -m "Edição de $(TZ=America/Sao_Paulo date +%F)" || exit 0
+          TURNO=$(TZ=America/Sao_Paulo date +%H)
+          if [ "$TURNO" -lt 12 ]; then TURNO=manhã; else TURNO=tarde; fi
+          git commit -m "Edição de $(TZ=America/Sao_Paulo date +%F) ($TURNO)" || exit 0
           git push
       - name: Avisar no Telegram
+        if: ${{ !inputs.teste }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             -d chat_id="${TELEGRAM_CHAT_ID}" \
-            -d text="Seu jornal de hoje está pronto: https://rbsaless.github.io/jornal-diario/"
+            -d text="Seu jornal está pronto: https://rbsaless.github.io/jornal-diario/"
       - name: Podcast
+        if: ${{ !inputs.teste }}
         continue-on-error: true
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

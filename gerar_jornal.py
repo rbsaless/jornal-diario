@@ -53,7 +53,16 @@ def imagem_do_item(el, blob):
 
 
 def ler_feed(fonte, url=None):
-    raiz = ET.fromstring(baixar(url or fonte["url"]))
+    bruto = baixar(url or fonte["url"])
+    try:
+        raiz = ET.fromstring(bruto)
+    except ET.ParseError:
+        # alguns feeds vêm com XML levemente inválido (caracteres de controle,
+        # atributos sem espaço entre si, & solto); limpa e tenta de novo
+        limpo = re.sub(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]", b" ", bruto)
+        limpo = re.sub(rb'"(xmlns[:=])', rb'" \1', limpo)
+        limpo = re.sub(rb"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", b"&amp;", limpo)
+        raiz = ET.fromstring(limpo)
     limite = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=fonte.get("horas", OPC["horas_recentes"]))
     itens = []
     for el in raiz.iter():
@@ -69,11 +78,12 @@ def ler_feed(fonte, url=None):
         if not link or (quando and quando < limite):
             continue
         itens.append({"fonte": fonte["nome"], "titulo": limpar(txt("title"), 200), "link": link,
-                      "resumo": limpar(blob, 400), "texto": limpar(blob, 1600), "video": bool(fonte.get("youtube")), "imagem": imagem_do_item(el, blob), "quando": quando})
+                      "resumo": limpar(blob, 400), "texto": limpar(blob, 1600), "video": bool(fonte.get("youtube")), "ia": bool(fonte.get("ia")), "imagem": imagem_do_item(el, blob), "quando": quando, "hint": fonte.get("secao", "")})
     itens.sort(key=lambda i: i["quando"] or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc), reverse=True)
     lim = fonte.get("max", OPC["itens_por_fonte"])
     for n, it in enumerate(itens):
         it["extra"] = n >= lim
+        it["pos_fonte"] = n
     return itens[:lim * OPC.get("fator_extra", 2)]
 
 
@@ -98,7 +108,7 @@ def ler_pagina(fonte):
         if len(titulo) < 30 or link in vistos or urllib.parse.urlparse(link).netloc != urllib.parse.urlparse(base).netloc:
             continue
         vistos.add(link)
-        itens.append({"fonte": fonte["nome"], "titulo": titulo, "link": link, "resumo": "", "imagem": "", "quando": None})
+        itens.append({"fonte": fonte["nome"], "titulo": titulo, "link": link, "resumo": "", "texto": "", "imagem": "", "quando": None, "hint": fonte.get("secao", ""), "pos_fonte": len(itens)})
     return itens[:fonte.get("max", OPC["itens_por_fonte"])]
 
 
@@ -117,7 +127,7 @@ def og_image(link):
     return ""
 
 
-SECOES_VALIDAS = "Brazil, Politics, World, Economy, Sports, Technology, Science, Space, Koreas, Video, Health, Culture, Other"
+SECOES_VALIDAS = "Brazil, Politics, World, Economy, Sports, Technology, Science, Space, Koreas, Cinema, Video, Health, Culture, Other"
 
 
 def prompt(itens, n, capa):
@@ -125,13 +135,19 @@ def prompt(itens, n, capa):
     linhas = "\n".join(
         f'[{i["id"]}] ({i["fonte"]}{", VIDEO" if i.get("video") else ""}) {i["titulo"]} :: {i["resumo"][:220]}'
         for i in itens)
+    minimos = OPC.get("minimo_por_secao", {})
+    cotas = ", ".join(f"{s} at least {q}" for s, q in minimos.items())
     return f"""You are the editor-in-chief of a daily English-language newspaper. Below are {len(itens)} items collected from several sources (some originally in Portuguese).
 Pick up to {n} items worth publishing, in strict order of importance. The first {capa} form the front page; the rest fill the section tabs, so they must still be relevant but can be less important.
+The FIRST item must be the main headline of the day: the single most consequential story, preferably the event several major sources lead with. Do not lead with a niche or curiosity story when a major event exists.
+Section quotas (counting each story in its section; a Brazil-related story also counts for Brazil): {cotas}. Within Technology, at least half of the stories must be about artificial intelligence (AI models, AI companies, AI research, AI products and AI policy), because that is where the market is; prefer AI stories when choosing Technology items. Culture and Video have no minimum. The Cinema section covers film releases in theaters and on streaming services, plus the movie business; put movie and streaming-release stories there, not in Culture. Treat every section equally and put each section's leading stories as high as possible, so they top their own tab instead of being buried.
+The front page (the first {capa} items) must be MIXED across sections, in order of importance: never group the front page by section and never let one section dominate it (at most 5 stories from any single section among the first {capa}). No section gets special treatment on the front page.
 Remove duplicates (the same event from different sources: keep only one), cut noise, sensationalism and trivia, and balance the topics without letting any single source dominate.
 Publisher's guidance for the front page: {orient}
 Write EVERYTHING in English (translate Portuguese items), staying faithful to the original and without inventing facts. Items marked VIDEO are YouTube videos: use the Video section and say what the video is about.
-For each chosen item return: id (the number in brackets), titulo (headline, up to 90 characters), resumo (4 sentences for the first item, 2 sentences for items 2 to {capa}, 1 sentence for the rest), secao (exactly one of: {SECOES_VALIDAS}).
-Reply ONLY with JSON: {{"itens":[{{"id":0,"titulo":"...","resumo":"...","secao":"..."}}]}}
+HEADLINE RULE (impartial rewrite): rewrite every headline in your own neutral words. No loaded adjectives, no accusatory verbs, no partisan framing, no clickbait and no withheld information. State only the fact: who did what, where and when. When a story is someone's claim, attribute it ("X says", "according to Y", "opposition criticises") instead of presenting opinion as fact. Keep names and numbers exact.
+For each chosen item return: id (the number in brackets), titulo (impartial headline, up to 90 characters), resumo (4 sentences for the first item, 2 sentences for items 2 to {capa}, 1 sentence for the rest), secao (exactly one of: {SECOES_VALIDAS}), brasil (true only if the story is about Brazil and is not sports, whatever its section; otherwise false).
+Reply ONLY with JSON: {{"itens":[{{"id":0,"titulo":"...","resumo":"...","secao":"...","brasil":false}}]}}
 
 ITEMS:
 {linhas}"""
@@ -200,9 +216,9 @@ def complementar(itens, obrig_ids, lote=30):
                 + (f' :: {i["resumo"][:200]}' if i["id"] in obrig_ids else "") for i in pend[k:k + lote])
             pedido = f"""You are a newspaper editor. Below are news items, one per line.
 For every item whose headline is NOT already in English, return its id and "titulo": the headline translated to English (up to 90 characters, faithful, nothing invented).
-Items marked MUST are different: ALWAYS return them, with "titulo" (English, up to 90 characters), "resumo" (1 or 2 faithful sentences in English) and "secao" (exactly one of: {SECOES_VALIDAS}).
+Items marked MUST are different: ALWAYS return them, with "titulo" (English, up to 90 characters, rewritten impartially in your own neutral words: no loaded adjectives, no accusatory verbs, no partisan framing, no clickbait; attribute claims to whoever made them), "resumo" (1 or 2 faithful sentences in English), "secao" (exactly one of: {SECOES_VALIDAS}) and "brasil" (true only if the story is about Brazil and is not sports; otherwise false).
 Do not return English-language items that are not marked MUST.
-Reply ONLY with JSON: {{"itens":[{{"id":0,"titulo":"...","resumo":"...","secao":"..."}}]}}
+Reply ONLY with JSON: {{"itens":[{{"id":0,"titulo":"...","resumo":"...","secao":"...","brasil":false}}]}}
 
 ITEMS:
 {linhas}"""
@@ -226,13 +242,13 @@ def video_id(it):
 
 
 ORDEM = ["Brazil", "Politics", "World", "Economy", "Sports", "Technology", "Science", "Space", "Koreas",
-         "Video", "Health", "Culture", "Other"]
+         "Cinema", "Video", "Health", "Culture", "Other"]
 ALIAS = {"brasil": "Brazil", "politica": "Politics", "mundo": "World", "economia": "Economy", "esporte": "Sports",
          "tecnologia": "Technology", "ciencia": "Science", "espaco": "Space", "coreias": "Koreas",
-         "saude": "Health", "cultura": "Culture", "outros": "Other", "tech": "Technology", "sport": "Sports"}
+         "saude": "Health", "cultura": "Culture", "cinema": "Cinema", "movies": "Cinema", "outros": "Other", "tech": "Technology", "sport": "Sports"}
 SECOES = {"politics": "#1D4ED8", "world": "#0F766E", "economy": "#15803D", "sports": "#C2410C",
           "technology": "#6D28D9", "health": "#BE185D", "brazil": "#A16207", "culture": "#7E22CE",
-          "science": "#0E7490", "space": "#3730A3", "koreas": "#A21CAF", "video": "#B91C1C"}
+          "science": "#0E7490", "space": "#3730A3", "koreas": "#A21CAF", "video": "#B91C1C", "cinema": "#9D174D"}
 SANS = '"Inter",system-ui,-apple-system,"Segoe UI",sans-serif'
 DARK = ("--fundo:#0B1220;--cartao:#121B2E;--tinta:#E8EDF6;--suave:#9AA7BC;--linha:#233049;--marca:#070D1A;"
         "--marca2:#0E2347;--sombra:0 1px 2px rgba(0,0,0,.35);--alta:0 12px 30px rgba(0,0,0,.5);color-scheme:dark")
@@ -419,6 +435,21 @@ main{padding-top:28px}
 .l-edit h4{font:800 .78rem SANS;letter-spacing:.12em;text-transform:uppercase;color:var(--cor,#D7263D);margin:0 0 12px}
 .l-edit p{font-size:1.15rem;line-height:1.7;margin:0 0 1.1rem;max-width:68ch}
 .l-edit .l-nota{font:500 .78rem/1.5 SANS;color:var(--suave);margin:0}
+.col-chamada{margin:44px 0 0}
+.col-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:26px}
+.col-card{position:relative;background:var(--cartao);border:1px solid var(--linha);border-top:4px solid var(--cor);border-radius:14px;padding:24px 26px;box-shadow:var(--sombra)}
+.col-card .k{color:var(--cor)}
+.col-card h3{font-size:1.45rem}
+.col-card p{color:var(--suave);margin:0 0 .8rem}
+.col-assina{font:700 .85rem SANS}
+.col-assina span{display:block;font-weight:500;color:var(--suave)}
+.col-ler{position:absolute;inset:0;width:100%;background:none;border:0;cursor:pointer}
+.coluna{max-width:78ch;margin:0 auto 64px}
+.coluna .k{color:var(--cor)}
+.coluna h3{font-size:2.1rem;line-height:1.15;margin:.5rem 0 .4rem}
+.coluna .col-assina{margin-bottom:22px}
+.coluna p{font-size:1.18rem;line-height:1.75;margin:0 0 1.15rem}
+.col-nota{font:500 .82rem/1.55 SANS;color:var(--suave);border-top:1px solid var(--linha);padding-top:14px}
 """.replace("@@DARK@@", DARK).replace("SANS", SANS)
 
 JS = """
@@ -438,6 +469,7 @@ JS = """
   a.addEventListener('click',function(){ir(a.dataset.id,false,true)});
   a.addEventListener('keydown',function(e){var k=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(k){e.preventDefault();ir(abas[(i+k+abas.length)%abas.length].dataset.id,true)}});
  });
+ [].slice.call(d.querySelectorAll('[data-ir]')).forEach(function(b){b.addEventListener('click',function(){ir(b.dataset.ir,false,true)})});
  addEventListener('hashchange',function(){ir(location.hash.slice(1))});
  ir(location.hash.slice(1)||'capa');
  d.getElementById('tema').addEventListener('click',function(){
@@ -596,12 +628,26 @@ def ed_card(it):
             f'<p>{esc(it["resumo"])}</p>{meta(it)}</article>')
 
 
+def bloco_edicao(lista):
+    """Layout da Front page: manchete grande, lista ao lado, destaques, restante.
+    A capa e cada aba de seção usam exatamente este bloco."""
+    if not lista:
+        return ""
+    topo = (f'<div class="ed-top">{ed_hero(lista[0])}<div class="ed-lado">'
+            + "".join(ed_row(i) for i in lista[1:6]) + '</div></div>')
+    if lista[6:18]:
+        topo += '<div class="sec-ed">Top stories</div><div class="grade-ed">' + "".join(ed_card(i) for i in lista[6:18]) + '</div>'
+    if lista[18:]:
+        topo += (f'<div class="sec-ed">More stories<span>{len(lista) - 18} more</span></div>'
+                 '<div class="lista-ed">' + "".join(ed_row(i) for i in lista[18:]) + '</div>')
+    return topo
+
+
 def painel_secao(nome, lista):
     id_ = sem_acento(nome)
-    cards = "".join(ed_card(i) for i in lista)
     return (f'<section class="painel" id="p-{id_}" role="tabpanel" aria-labelledby="aba-{id_}" style="--cor:{cor(nome)}">'
             f'<div class="cab-secao"><h2>{esc(nome)}</h2><span>{len(lista)} {"story" if len(lista) == 1 else "stories"}</span></div>'
-            f'<div class="grade-ed">{cards}</div></section>')
+            f'{bloco_edicao(lista)}</section>')
 
 
 def painel_todas(todas, agora):
@@ -622,7 +668,9 @@ def painel_todas(todas, agora):
             f'<div class="fontes-grade">{"".join(blocos)}</div></section>')
 
 
-def pagina(itens, agora, todas=None):
+def pagina(itens, agora, todas=None, colunas=None):
+    # garantia final: a capa sai misturada mesmo se a seleção vier agrupada
+    itens = ordenar_capa(itens)
     quando = f"{DIAS[agora.weekday()]}, {MESES[agora.month - 1]} {agora.day}, {agora.year}"
     for it in itens:
         it["secao"] = canonica(it.get("secao"))
@@ -636,19 +684,20 @@ def pagina(itens, agora, todas=None):
     capa = itens[:OPC["total_itens"]]
     minutos = max(1, round(sum(len((i["titulo"] + " " + i["resumo"]).split()) for i in capa) / 200))
     capa = itens
-    topo = (f'<div class="ed-top">{ed_hero(capa[0])}<div class="ed-lado">' + "".join(ed_row(i) for i in capa[1:6]) + '</div></div>')
-    if capa[6:18]:
-        topo += '<div class="sec-ed">Top stories</div><div class="grade-ed">' + "".join(ed_card(i) for i in capa[6:18]) + '</div>'
-    if capa[18:]:
-        topo += (f'<div class="sec-ed">More stories<span>{len(capa) - 18} more</span></div>'
-                 '<div class="lista-ed">' + "".join(ed_row(i) for i in capa[18:]) + '</div>')
+    topo = bloco_edicao(capa)
+    if colunas:
+        topo += chamada_colunistas(colunas)
     grade = ""
-    grupos = {n: [i for i in itens if i["secao"] == n] for n in ORDEM}
+    # uma notícia pode aparecer em duas abas (ex.: política do Brasil em Brazil e Politics)
+    grupos = {n: [i for i in itens if i["secao"] == n or n in i.get("tambem", [])] for n in ORDEM}
     grupos = {n: l for n, l in grupos.items() if l}
     abas = aba("capa", "Front page", "#D7263D", len(capa), True) + "".join(
         aba(sem_acento(n), n, cor(n), len(l)) for n, l in grupos.items())
     paineis = (f'<section class="painel" id="p-capa" role="tabpanel" aria-labelledby="aba-capa" style="--cor:#D7263D">'
                f'{topo}{grade}</section>') + "".join(painel_secao(n, l) for n, l in grupos.items())
+    if colunas:
+        abas += aba("colunistas", "Columnists", "#92400E", len(colunas))
+        paineis += painel_colunistas(colunas)
     if todas:
         abas += aba("todas", "All headlines", "#475569", sum(len(g["itens"]) for g in todas))
         paineis += painel_todas(todas, agora)
@@ -667,6 +716,321 @@ def pagina(itens, agora, todas=None):
 {LEITOR}
 <script type="application/json" id="dados">{dados_json}</script>
 <script>{JS}</script></body></html>"""
+
+
+
+def titulo_norm(t):
+    """Título normalizado para deduplicação: sem acento, minúsculas, sem pontuação."""
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", sem_acento(t))).strip()
+
+
+def deduplicar(finais):
+    """Remove títulos exatos repetidos (mesma manchete de fontes diferentes)
+    e links repetidos, mantendo a primeira ocorrência (a mais importante)."""
+    vistos_t, vistos_l, limpos = set(), set(), []
+    for it in finais:
+        nt = titulo_norm(it["titulo"])
+        if (nt and nt in vistos_t) or it["link"] in vistos_l:
+            continue
+        vistos_t.add(nt)
+        vistos_l.add(it["link"])
+        limpos.append(it)
+    if len(limpos) < len(finais):
+        print(f"Deduplicação: {len(finais) - len(limpos)} duplicatas removidas.")
+    return limpos
+
+
+IA_RE = re.compile(
+    r"artificial intelligence|\bAI\b|machine learning|large language model|\bLLM\b|chatbot|"
+    r"generative|neural network|OpenAI|Anthropic|DeepMind|ChatGPT|Claude|Gemini|Copilot|"
+    r"Hugging Face|Nvidia|inteligência artificial", re.I)
+
+
+def eh_ia(it):
+    return bool(it.get("ia")) or bool(IA_RE.search(it["titulo"] + " " + it.get("resumo", "")))
+
+
+def completar_ia(finais, coletados, ids_usados):
+    """Technology com pelo menos metade de IA: puxa histórias de IA já coletadas
+    até a fração configurada, sem inventar notícia e sem derrubar o mínimo da seção."""
+    fracao = float(OPC.get("fracao_ia_technology", 0.5))
+    tech = [i for i in finais if i["secao"] == "Technology"]
+    ia = sum(1 for i in tech if eh_ia(i))
+    # cada história de IA adicionada também aumenta o total da seção
+    falta = 0
+    while tech and (ia + falta) < fracao * (len(tech) + falta):
+        falta += 1
+    if not falta:
+        print(f"Technology: {len(tech)} histórias, {ia} de IA.")
+        return []
+    titulos = {titulo_norm(i["titulo"]) for i in finais}
+    sem_data = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    candidatos = sorted(
+        [i for i in coletados if i["id"] not in ids_usados and eh_ia(i)
+         and titulo_norm(i["titulo"]) not in titulos],
+        key=lambda i: (i.get("hint") != "Technology", i.get("extra", False),
+                       -(i.get("quando") or sem_data).timestamp()))[:falta + 12]
+    novos = []
+    if candidatos:
+        extra = complementar(candidatos, {i["id"] for i in candidatos})
+        for it in candidatos:
+            if len(novos) >= falta:
+                break
+            e = extra.get(it["id"], {})
+            secao = canonica(e.get("secao") or it.get("hint"))
+            if secao != "Technology":
+                continue
+            titulo = e.get("titulo") or it["titulo"]
+            if titulo_norm(titulo) in titulos:
+                continue
+            titulos.add(titulo_norm(titulo))
+            novos.append({**it, "titulo": titulo, "resumo": e.get("resumo") or it["resumo"][:240],
+                          "secao": secao, "tambem": tambem_de(e, secao)})
+            ids_usados.add(it["id"])
+    print(f"Technology: {len(tech) + len(novos)} histórias, {ia + len(novos)} de IA "
+          f"(meta {int(fracao * 100)}%).")
+    return novos
+
+
+COLUNISTAS = [
+    {"nome": "Marcus Hale", "editoria": "Washington",
+     "tema": "United States politics and the actions of the U.S. government: the White House, "
+             "Congress, federal agencies, regulation, taxes, spending and elections",
+     "busca": re.compile(r"Trump|White House|Congress|Senate|House of Representatives|Pentagon|"
+                         r"Washington|federal|president|administration|Republican|Democrat|"
+                         r"Supreme Court|governor|election", re.I)},
+    {"nome": "Victor Kane", "editoria": "World Conflicts",
+     "tema": "world conflicts and geopolitics: wars, military operations, deterrence, "
+             "alliances and rival powers",
+     "busca": re.compile(r"war|conflict|military|troops|strike|missile|invasion|ceasefire|"
+                         r"Ukraine|Russia|Gaza|Israel|Iran|China|Taiwan|NATO|North Korea|"
+                         r"drone|army|navy|defen[cs]e", re.I)},
+]
+
+
+def prompt_coluna(col, itens):
+    linhas = "\n".join(
+        f'[{i["id"]}] ({i["fonte"]}) {i["titulo"]} :: {i.get("detalhe") or i.get("texto") or i["resumo"]}'
+        for i in itens)
+    return f"""You are {col["nome"]}, a columnist for a daily English-language newspaper, writing the "{col["editoria"]}" column about {col["tema"]}.
+Write today's opinion column in English: a headline ("titulo", up to 90 characters) and the column text ("texto", 350 to 500 words, 5 to 7 paragraphs separated by a blank line).
+Base the column ONLY on facts in the stories below; never invent numbers, quotes or events. Build the argument around the most important developments of the day in your beat, not a summary of every story.
+Your perspective is right-leaning, and the reader knows it: skeptical of big government, bureaucracy and regulation; pro free markets, lower taxes and fiscal discipline; strong national defense and American interests first; law and order; skeptical of international institutions and of media consensus. Argue firmly but soberly: no insults, no slogans, no name-calling. Make clear this is opinion and analysis, not reporting.
+Reply ONLY with JSON: {{"itens":[{{"titulo":"...","texto":"..."}}]}}
+
+STORIES:
+{linhas}"""
+
+
+def gerar_colunas(finais):
+    """Uma coluna por colunista, a partir das notícias da própria edição.
+    Se uma falhar, a edição sai sem ela; nunca quebra a geração."""
+    colunas = []
+    for col in COLUNISTAS:
+        base = [i for i in finais if not i.get("video")
+                and col["busca"].search(i["titulo"] + " " + i.get("resumo", ""))][:8]
+        if len(base) < 3:
+            base = [i for i in finais if not i.get("video")][:8]
+        try:
+            e = gemini(prompt_coluna(col, base))[0]
+            titulo, texto = (e.get("titulo") or "").strip(), (e.get("texto") or "").strip()
+            if titulo and len(texto.split()) >= 120:
+                colunas.append({**col, "titulo": titulo, "texto": texto})
+                print(f"Coluna de {col['nome']} ({col['editoria']}): {len(texto.split())} palavras.")
+            else:
+                print(f"[aviso] coluna de {col['nome']} veio curta demais; edição sai sem ela.")
+        except Exception as ex:
+            print(f"[aviso] coluna de {col['nome']} não gerada: {ex}")
+    return colunas
+
+
+def chamada_colunistas(colunas):
+    """Bloco de chamada na Front page, sem redesenhar a capa."""
+    cards = ""
+    for c in colunas:
+        trecho = " ".join(c["texto"].split()[:28]) + "…"
+        cards += (f'<article class="col-card" style="--cor:#92400E"><div class="k">Opinion · {esc(c["editoria"])}</div>'
+                  f'<h3>{esc(c["titulo"])}</h3><p>{esc(trecho)}</p>'
+                  f'<div class="col-assina">{esc(c["nome"])}<span>{esc(c["editoria"])} columnist</span></div>'
+                  f'<button class="col-ler" type="button" data-ir="colunistas" '
+                  f'aria-label="Read the {esc(c["editoria"])} column by {esc(c["nome"])}"></button></article>')
+    return f'<div class="col-chamada"><div class="sec-ed">Columnists</div><div class="col-grade">{cards}</div></div>'
+
+
+def painel_colunistas(colunas):
+    blocos = ""
+    for c in colunas:
+        paras = "".join(f"<p>{esc(p)}</p>" for p in c["texto"].split("\n") if p.strip())
+        blocos += (f'<article class="coluna" style="--cor:#92400E"><div class="k">Opinion · {esc(c["editoria"])}</div>'
+                   f'<h3>{esc(c["titulo"])}</h3>'
+                   f'<div class="col-assina">{esc(c["nome"])}<span>{esc(c["editoria"])} columnist</span></div>'
+                   f'{paras}<p class="col-nota">Opinion column written by AI from the facts in this '
+                   f'edition\'s stories. It is analysis from a right-leaning perspective, not reporting; '
+                   f'the headlines in this newspaper are written impartially.</p></article>')
+    return (f'<section class="painel" id="p-colunistas" role="tabpanel" aria-labelledby="aba-colunistas" '
+            f'style="--cor:#92400E"><div class="cab-secao"><h2>Columnists</h2>'
+            f'<span>{len(colunas)} {"column" if len(colunas) == 1 else "columns"}</span></div>{blocos}</section>')
+
+
+def tambem_de(e, secao):
+    """Abas extras em que a notícia também aparece: Brasil fora da seção Brazil,
+    e notícias de espaço também na aba Science."""
+    extras = []
+    if e.get("brasil") and secao != "Brazil":
+        extras.append("Brazil")
+    if secao == "Space":
+        extras.append("Science")
+    return extras
+
+
+def contagem_secoes(finais):
+    cont = {}
+    for it in finais:
+        for s in [it["secao"]] + it.get("tambem", []):
+            cont[s] = cont.get(s, 0) + 1
+    return cont
+
+
+def ordenar_capa(finais, tamanho=None, teto=5):
+    """Ordem da Front page garantida por código, não só pelo prompt.
+
+    O item 1 continua sendo a manchete principal do dia (o primeiro da
+    seleção). As posições seguintes da capa (primeiros `tamanho`, padrão
+    total_itens=30) são distribuídas entre as seções: nenhuma seção passa
+    de `teto` histórias na capa e nenhuma seção aparece duas vezes seguidas
+    enquanto houver alternativa — a capa nunca sai agrupada por seção nem
+    dominada por uma só, e nenhuma seção tem tratamento especial.
+    A ordem editorial original continua pesando: cada repetição de uma
+    seção já presente na capa custa uma penalidade, então uma história
+    importante de uma seção repetida ainda entra, só não em bloco.
+    O restante da lista também é intercalado (sem blocos de uma seção só),
+    o que mantém as abas na mesma ordem relativa dentro de cada seção.
+    As cotas mínimas das abas não mudam: isto só reordena, não corta nada.
+    Se faltar coleta de outras seções, o teto é relaxado para não deixar
+    a capa curta."""
+    if len(finais) < 2:
+        return list(finais)
+    tamanho = min(tamanho or OPC.get("total_itens", 30), len(finais))
+    teto = int(OPC.get("teto_secao_capa", teto))
+    penalidade = 20
+
+    def secao(it):
+        return canonica(it.get("secao"))
+
+    # idempotente: capa já misturada e dentro do teto não é reordenada
+    # (main() ordena e pagina() confere; a segunda passada não desloca nada)
+    capa_atual = [secao(it) for it in finais[:tamanho]]
+    cont_atual = {}
+    for s in capa_atual:
+        cont_atual[s] = cont_atual.get(s, 0) + 1
+    if (max(cont_atual.values(), default=0) <= teto
+            and all(a != b for a, b in zip(capa_atual, capa_atual[1:]))):
+        # capa preservada como está; só o restante é intercalado abaixo
+        ordenados = list(finais[:tamanho])
+        restantes = list(enumerate(finais))[tamanho:]
+        cont_capa = cont_atual
+    else:
+        restantes = list(enumerate(finais))
+        ordenados = [restantes.pop(0)[1]]  # manchete principal do dia
+        cont_capa = {secao(ordenados[0]): 1}
+    while len(ordenados) < tamanho and restantes:
+        ultima = secao(ordenados[-1])
+        elegiveis = [(n, it) for n, it in restantes
+                     if cont_capa.get(secao(it), 0) < teto and secao(it) != ultima]
+        if not elegiveis:  # só restou a mesma seção: relaxa o "não repetir"
+            elegiveis = [(n, it) for n, it in restantes if cont_capa.get(secao(it), 0) < teto]
+        if not elegiveis:  # coleta curta demais: relaxa o teto, capa não fica curta
+            elegiveis = restantes
+        escolhido = min(elegiveis, key=lambda par: (par[0] + penalidade * cont_capa.get(secao(par[1]), 0), par[0]))
+        restantes.remove(escolhido)
+        ordenados.append(escolhido[1])
+        cont_capa[secao(escolhido[1])] = cont_capa.get(secao(escolhido[1]), 0) + 1
+    # restante intercalado: penaliza seção que já apareceu nas últimas 12
+    while restantes:
+        recentes = [secao(it) for it in ordenados[-12:]]
+        ultima = secao(ordenados[-1])
+        elegiveis = [(n, it) for n, it in restantes if secao(it) != ultima] or restantes
+        escolhido = min(elegiveis, key=lambda par: (par[0] + penalidade * recentes.count(secao(par[1])), par[0]))
+        restantes.remove(escolhido)
+        ordenados.append(escolhido[1])
+    return ordenados
+
+
+def completar_cotas(finais, coletados, ids_usados):
+    """Garante o mínimo por seção puxando do que já foi coletado (janela de 48h).
+    Nunca inventa notícia: se a coleta não tiver o suficiente, a seção fica menor
+    e o relatório da geração mostra o faltante."""
+    minimos = OPC.get("minimo_por_secao", {})
+    cont = contagem_secoes(finais)
+    faltam = {s: q - cont.get(s, 0) for s, q in minimos.items() if cont.get(s, 0) < q}
+    if not faltam:
+        return []
+    sem_data = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    novos, vistos = [], set()
+    for rodada in range(3):
+        faltam = {s: q - cont.get(s, 0) for s, q in minimos.items() if cont.get(s, 0) < q}
+        if not faltam:
+            break
+        disponiveis = [i for i in coletados if i["id"] not in ids_usados and i["id"] not in vistos]
+        candidatos = []
+        for secao, falta in faltam.items():
+            # primeiro as fontes daquela seção; depois o resto, mais recentes antes
+            ordenados = sorted(disponiveis, key=lambda i: (i.get("hint") != secao, i.get("extra", False),
+                                                            -(i.get("quando") or sem_data).timestamp()))
+            for it in ordenados[:falta + 10]:
+                if it["id"] not in vistos:
+                    vistos.add(it["id"])
+                    candidatos.append(it)
+        if not candidatos:
+            break
+        extra = complementar(candidatos, {i["id"] for i in candidatos})
+        titulos = {titulo_norm(i["titulo"]) for i in finais} | {titulo_norm(i["titulo"]) for i in novos}
+        for it in candidatos:
+            e = extra.get(it["id"], {})
+            if titulo_norm(e.get("titulo") or it["titulo"]) in titulos:
+                continue
+            titulos.add(titulo_norm(e.get("titulo") or it["titulo"]))
+            secao = canonica(e.get("secao") or it.get("hint"))
+            tambem = tambem_de(e, secao)
+            # só entra se ajuda alguma seção abaixo do mínimo
+            if not any(cont.get(s, 0) < minimos.get(s, 0) for s in [secao] + tambem):
+                continue
+            novos.append({**it, "titulo": e.get("titulo") or it["titulo"],
+                          "resumo": e.get("resumo") or it["resumo"][:240], "secao": secao, "tambem": tambem})
+            ids_usados.add(it["id"])
+            for s in [secao] + tambem:
+                cont[s] = cont.get(s, 0) + 1
+    for s, q in minimos.items():
+        if cont.get(s, 0) < q:
+            print(f"[aviso] seção {s} ficou com {cont.get(s, 0)} notícias (mínimo {q}); "
+                  "a coleta não tinha mais itens aproveitáveis.")
+    return novos
+
+
+def gerar_detalhes(finais, lote=25):
+    """Texto de leitura interno para TODAS as notícias selecionadas, em lotes.
+    Quem falhar numa rodada é tentado de novo; no fim, ninguém fica sem texto."""
+    det, pend = {}, list(finais)
+    for rodada in range(3):
+        for k in range(0, len(pend), lote):
+            try:
+                for e in gemini(prompt_detalhe(pend[k:k + lote])):
+                    try:
+                        txt = (e.get("detalhe") or "").strip()
+                        if txt:
+                            det[int(re.sub(r"\D", "", str(e.get("id"))))] = txt
+                    except ValueError:
+                        pass
+            except Exception as ex:
+                print(f"[aviso] detalhes rodada {rodada + 1} lote {k // lote + 1} falhou: {ex}")
+        pend = [i for i in pend if i["id"] not in det]
+        if not pend:
+            break
+    for it in finais:
+        # último recurso: o resumo curto vira o texto do leitor (nunca vazio)
+        it["detalhe"] = det.get(it["id"]) or it["resumo"]
+    print(f"Textos de leitura: {len(det)} gerados pela IA, "
+          f"{len(finais) - len(det)} com o resumo curto, de {len(finais)} selecionadas.")
 
 
 def main():
@@ -702,15 +1066,19 @@ def main():
             base = None
         if base and base["id"] not in usados:
             usados.add(base["id"])
+            secao = canonica(e.get("secao"))
             finais.append({**base, "titulo": e.get("titulo") or base["titulo"],
-                           "resumo": e.get("resumo") or base["resumo"], "secao": canonica(e.get("secao"))})
+                           "resumo": e.get("resumo") or base["resumo"], "secao": secao,
+                           "tambem": tambem_de(e, secao)})
     if len(finais) < 5:
         sys.exit("O Gemini devolveu itens de menos; a edição anterior continua no ar.")
     # manchetes obrigatórias: as N mais recentes de cada fonte entram sempre
-    n_obrig, contagem, obrig = OPC.get("obrigatorias_por_fonte", 2), {}, []
+    # (N por fonte no fontes.json; senão o padrão das configurações)
+    contagem, obrig = {}, []
     ids_final = {i["id"] for i in finais}
     for it in principais:
         contagem[it["src"]] = contagem.get(it["src"], 0) + 1
+        n_obrig = CFG["fontes"][it["src"]].get("obrigatorias", OPC.get("obrigatorias_por_fonte", 2))
         if contagem[it["src"]] <= n_obrig and it["id"] not in ids_final:
             obrig.append(it)
     obrig_ids = {i["id"] for i in obrig}
@@ -718,8 +1086,30 @@ def main():
     extra = complementar(obrig + resto, obrig_ids)
     for it in obrig:
         e = extra.get(it["id"], {})
+        secao = canonica(e.get("secao") or it.get("hint"))
         finais.append({**it, "titulo": e.get("titulo") or it["titulo"], "resumo": e.get("resumo") or (e.get("titulo") if PT.search(it["resumo"]) else it["resumo"][:240]),
-                       "secao": canonica(e.get("secao"))})
+                       "secao": secao, "tambem": tambem_de(e, secao)})
+    finais = deduplicar(finais)
+    # cotas mínimas por seção (todas iguais; Culture e Video sem mínimo)
+    ids_usados = {i["id"] for i in finais}
+    novos = completar_cotas(finais, coletados, ids_usados)
+    if novos:
+        # cotas entram no fim da lista editorial; quem monta a capa misturada
+        # é ordenar_capa(), então nenhum bloco de seção sobe para a capa
+        finais += novos
+    novos_ia = completar_ia(finais, coletados, ids_usados)
+    if novos_ia:
+        finais += novos_ia
+    resto = [i for i in resto if i["id"] not in ids_usados]
+    print(f"Selecionadas: {len(finais)} | por seção: {contagem_secoes(finais)}")
+    # editoriais continuam sendo as histórias mais importantes da seleção,
+    # antes de a capa ser misturada por seção
+    cand_editoriais = [i for i in finais if not i.get("video")][:3]
+    finais = ordenar_capa(finais)
+    capa_cont = {}
+    for it in finais[:OPC["total_itens"]]:
+        capa_cont[it["secao"]] = capa_cont.get(it["secao"], 0) + 1
+    print(f"Capa (primeiros {OPC['total_itens']}) por seção: {capa_cont}")
     titulos = {i["id"]: i["titulo"] for i in finais}
     for it in resto:
         titulos[it["id"]] = extra.get(it["id"], {}).get("titulo") or it["titulo"]
@@ -734,23 +1124,12 @@ def main():
                 it["imagem"] = ""
         if it["imagem"]:
             vistas.add(it["imagem"])
-    det = {}
-    try:
-        for e in gemini(prompt_detalhe(finais[:OPC["total_itens"]])):
-            try:
-                det[int(re.sub(r"\D", "", str(e.get("id"))))] = (e.get("detalhe") or "").strip()
-            except ValueError:
-                pass
-        print(f"Textos longos gerados para {sum(1 for v in det.values() if v)} notícias.")
-    except Exception as e:
-        print(f"[aviso] textos longos não gerados: {e}")
-    for it in finais:
-        it["detalhe"] = det.get(it["id"], "")
+    gerar_detalhes(finais)
     n_ed = max(0, min(int(OPC.get("editoriais", 3)), 3))
     edit = {}
     if n_ed:
         try:
-            cand = [i for i in finais if not i.get("video")][:n_ed]
+            cand = cand_editoriais[:n_ed]
             for e in gemini(prompt_editorial(cand)):
                 try:
                     edit[int(re.sub(r"\D", "", str(e.get("id"))))] = (e.get("editorial") or "").strip()
@@ -761,6 +1140,7 @@ def main():
             print(f"[aviso] editoriais não gerados: {e}")
     for it in finais:
         it["editorial"] = edit.get(it["id"], "")
+    colunas = gerar_colunas(finais)
     agora = datetime.datetime.now(ZoneInfo("America/Sao_Paulo"))
     por_fonte = {}
     for it in coletados:
@@ -781,15 +1161,19 @@ def main():
         for k in sorted(por_src):
             if rodada < len(por_src[k]) and len(outras) < 15:
                 outras.append({"t": titulos[por_src[k][rodada]["id"]], "f": por_src[k][rodada]["fonte"]})
-    saida = pagina(finais, agora, todas)
+    saida = pagina(finais, agora, todas, colunas)
     os.makedirs(os.path.join(RAIZ, "docs"), exist_ok=True)
     json.dump({"itens": [{"t": i["titulo"], "r": i["resumo"], "d": i.get("detalhe", ""), "e": i.get("editorial", ""), "s": i["secao"], "f": i["fonte"]}
-                         for i in finais], "outras": outras},
+                         for i in finais], "outras": outras,
+               "colunas": [{"nome": c["nome"], "editoria": c["editoria"], "titulo": c["titulo"], "texto": c["texto"]} for c in colunas]},
               open(os.path.join(RAIZ, "docs", "noticias.json"), "w", encoding="utf-8"), ensure_ascii=False)
     os.makedirs(os.path.join(RAIZ, "docs", "edicoes"), exist_ok=True)
-    for caminho in ("index.html", f"edicoes/{agora:%Y-%m-%d}.html"):
+    # duas edições por dia: arquivo da manhã e da tarde, sem uma apagar a outra;
+    # o arquivo só com a data continua existindo e guarda a edição mais recente
+    turno = "manha" if agora.hour < 12 else "tarde"
+    for caminho in ("index.html", f"edicoes/{agora:%Y-%m-%d}.html", f"edicoes/{agora:%Y-%m-%d}-{turno}.html"):
         open(os.path.join(RAIZ, "docs", caminho), "w", encoding="utf-8").write(saida)
-    print(f"Edição de {agora:%d/%m/%Y} pronta com {len(finais)} notícias.")
+    print(f"Edição de {agora:%d/%m/%Y} ({turno}) pronta com {len(finais)} notícias.")
 
 
 if __name__ == "__main__":

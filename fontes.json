@@ -1,117 +1,308 @@
 {
   "configuracoes": {
+    "fator_extra": 2,
+    "horas_recentes": 48,
+    "itens_por_fonte": 20,
+    "minimo_por_secao": {
+      "Brazil": 15,
+      "Economy": 15,
+      "Health": 15,
+      "Koreas": 15,
+      "Other": 15,
+      "Politics": 15,
+      "Science": 15,
+      "Space": 15,
+      "Sports": 15,
+      "Technology": 15,
+      "World": 15,
+      "Cinema": 15
+    },
+    "obrigatorias_por_fonte": 3,
+    "orientacao_editorial": "The FIRST item must be the single most consequential story of the day: the main headline. Prefer the event that several major sources lead with, with the widest real-world impact; never lead with a niche, local or curiosity story when a major event exists. The front page (first 30 items) must be MIXED across sections in order of importance: never group it by section, no section gets special treatment on the front page, and at most 5 of the first 30 may come from any single section. Spread the 30 front-page items roughly like this: Brazil about 4; Koreas (North and South Korea) about 4; Space and Science about 3; Technology and artificial intelligence about 3; Sports about 3; Video about 2; the rest in politics, world, economy and health. From Al Jazeera, prefer the Middle East, Africa and Asia. Every section tab is treated equally: each section needs at least 15 stories, except Culture and Video, which stay as they are.",
     "titulo": "The Morning Paper",
+    "total_abas": 170,
     "total_itens": 30,
-    "horas_recentes": 36,
-    "itens_por_fonte": 15,
-    "orientacao_editorial": "No country or source has priority. Rank stories by global significance and impact, and give a higher rank to events reported by several different sources. The first item is simply the most significant story of the last 24 hours. Spread the 30 front-page items roughly like this: Koreas (North and South Korea) about 4; Space and Science about 3; Technology and artificial intelligence about 3; Sports about 3; Video about 2; the rest in politics, world and economy. From Al Jazeera, prefer the Middle East, Africa and Asia.",
-    "total_abas": 100,
-    "obrigatorias_por_fonte": 2,
-    "fator_extra": 2
+    "teto_secao_capa": 5,
+    "fracao_ia_technology": 0.5
   },
   "fontes": [
     {
+      "max": 26,
       "nome": "CNN Brasil",
-      "url": "https://www.cnnbrasil.com.br/feed/",
-      "max": 20
+      "obrigatorias": 6,
+      "secao": "Brazil",
+      "url": "https://www.cnnbrasil.com.br/feed/"
     },
     {
+      "max": 32,
       "nome": "ge",
-      "url": "https://pox.globo.com/rss/ge/",
+      "obrigatorias": 10,
       "plano_b": "https://ge.globo.com/",
-      "max": 30,
-      "obrigatorias": 10
+      "secao": "Sports",
+      "url": "https://pox.globo.com/rss/ge/"
     },
     {
+      "max": 18,
       "nome": "Fox News",
-      "url": "https://moxie.foxnews.com/google-publisher/latest.xml",
-      "max": 16
+      "secao": "World",
+      "url": "https://moxie.foxnews.com/google-publisher/latest.xml"
     },
     {
+      "max": 24,
       "nome": "Reuters",
-      "url": "https://news.google.com/rss/search?q=when:24h+site:reuters.com&hl=en-US&gl=US&ceid=US:en",
-      "max": 20
+      "secao": "World",
+      "url": "https://news.google.com/rss/search?q=when:24h+site:reuters.com&hl=en-US&gl=US&ceid=US:en"
     },
     {
+      "max": 18,
       "nome": "Reuters",
+      "secao": "Technology",
       "url": "https://news.google.com/rss/search?q=when:24h+site:reuters.com+%22artificial+intelligence%22&hl=en-US&gl=US&ceid=US:en",
-      "max": 10
+      "ia": true
     },
     {
+      "nome": "Reuters",
+      "url": "https://news.google.com/rss/search?q=when:24h+site:reuters.com+business&hl=en-US&gl=US&ceid=US:en",
+      "max": 14,
+      "secao": "Economy"
+    },
+    {
+      "nome": "Reuters",
+      "url": "https://news.google.com/rss/search?q=when:24h+site:reuters.com+health&hl=en-US&gl=US&ceid=US:en",
+      "max": 12,
+      "secao": "Health"
+    },
+    {
+      "max": 28,
       "nome": "Al Jazeera",
-      "url": "https://www.aljazeera.com/xml/rss/all.xml",
-      "max": 26
+      "secao": "World",
+      "url": "https://www.aljazeera.com/xml/rss/all.xml"
     },
     {
+      "max": 16,
       "nome": "Space.com",
+      "secao": "Space",
       "url": "https://www.space.com/feeds.xml",
-      "max": 13
+      "horas": 168
     },
     {
+      "max": 12,
       "nome": "NASA",
+      "secao": "Space",
       "url": "https://www.nasa.gov/feed/",
-      "max": 10
+      "horas": 168
     },
     {
+      "max": 12,
       "nome": "NASA Science",
+      "secao": "Science",
       "url": "https://science.nasa.gov/feed/",
-      "max": 10
+      "horas": 168
     },
     {
-      "nome": "Wired",
-      "url": "https://www.wired.com/feed/rss",
-      "max": 13
+      "max": 14,
+      "nome": "SpaceNews",
+      "secao": "Space",
+      "url": "https://spacenews.com/feed/",
+      "horas": 336
     },
     {
-      "nome": "AI News",
-      "url": "https://www.artificialintelligence-news.com/feed/rss/",
-      "max": 10
+      "max": 12,
+      "nome": "ESA",
+      "secao": "Space",
+      "url": "https://www.esa.int/rssfeed/TopNews",
+      "horas": 336
     },
     {
-      "nome": "38 North",
-      "url": "https://www.38north.org/feed/",
-      "plano_b": "https://www.38north.org/",
-      "max": 10
-    },
-    {
-      "nome": "NK News",
-      "url": "https://www.nknews.org/feed/",
-      "plano_b": "https://www.nknews.org/",
-      "max": 13
-    },
-    {
-      "nome": "Korea Herald",
-      "url": "https://www.koreaherald.com/rss/newsAll",
-      "max": 13
-    },
-    {
-      "nome": "Korea Times",
-      "url": "https://www.koreatimes.co.kr/www/rss/nation.xml",
-      "plano_b": "https://www.koreatimes.co.kr/latest",
-      "max": 13
-    },
-    {
-      "nome": "Yonhap",
-      "url": "https://en.yna.co.kr/RSS/news.xml",
-      "max": 13
-    },
-    {
-      "nome": "What About It?",
-      "youtube": "@Whataboutit",
-      "horas": 120,
-      "max": 3
-    },
-    {
-      "nome": "Everyday Astronaut",
-      "youtube": "@EverydayAstronaut",
-      "horas": 120,
-      "max": 3
-    },
-    {
+      "horas": 168,
+      "max": 8,
       "nome": "SpaceX",
-      "youtube": "@SpaceX",
+      "secao": "Space",
+      "url": "https://news.google.com/rss/search?q=when:7d+site:spacex.com&hl=en-US&gl=US&ceid=US:en"
+    },
+    {
+      "max": 16,
+      "nome": "Wired",
+      "secao": "Technology",
+      "url": "https://www.wired.com/feed/rss"
+    },
+    {
+      "max": 18,
+      "nome": "AI News",
+      "secao": "Technology",
+      "url": "https://www.artificialintelligence-news.com/feed/rss/",
+      "ia": true
+    },
+    {
+      "max": 18,
+      "nome": "Ars Technica",
+      "secao": "Technology",
+      "url": "https://feeds.arstechnica.com/arstechnica/index"
+    },
+    {
+      "max": 12,
+      "nome": "MIT Technology Review",
+      "secao": "Technology",
+      "url": "https://www.technologyreview.com/feed/"
+    },
+    {
+      "max": 14,
+      "nome": "The Verge",
+      "secao": "Technology",
+      "url": "https://www.theverge.com/rss/index.xml"
+    },
+    {
+      "max": 16,
+      "nome": "TechCrunch",
+      "secao": "Technology",
+      "url": "https://techcrunch.com/feed/"
+    },
+    {
+      "max": 12,
+      "nome": "38 North",
+      "plano_b": "https://www.38north.org/",
+      "secao": "Koreas",
+      "url": "https://www.38north.org/feed/"
+    },
+    {
+      "max": 14,
+      "nome": "NK News",
+      "plano_b": "https://www.nknews.org/",
+      "secao": "Koreas",
+      "url": "https://www.nknews.org/feed/"
+    },
+    {
+      "max": 18,
+      "nome": "Korea Herald",
+      "secao": "Koreas",
+      "url": "https://www.koreaherald.com/rss/newsAll"
+    },
+    {
+      "max": 18,
+      "nome": "Korea Times",
+      "plano_b": "https://www.koreatimes.co.kr/latest",
+      "secao": "Koreas",
+      "url": "https://www.koreatimes.co.kr/www/rss/nation.xml"
+    },
+    {
+      "max": 18,
+      "nome": "Yonhap",
+      "secao": "Koreas",
+      "url": "https://en.yna.co.kr/RSS/news.xml"
+    },
+    {
       "horas": 120,
-      "max": 3
+      "max": 3,
+      "nome": "What About It?",
+      "secao": "Video",
+      "youtube": "@Whataboutit"
+    },
+    {
+      "horas": 120,
+      "max": 3,
+      "nome": "Everyday Astronaut",
+      "secao": "Video",
+      "youtube": "@EverydayAstronaut"
+    },
+    {
+      "horas": 120,
+      "max": 3,
+      "nome": "SpaceX",
+      "secao": "Video",
+      "youtube": "@SpaceX"
+    },
+    {
+      "nome": "OpenAI",
+      "url": "https://openai.com/news/rss.xml",
+      "max": 12,
+      "horas": 336,
+      "secao": "Technology",
+      "ia": true,
+      "obrigatorias": 2
+    },
+    {
+      "nome": "Google DeepMind",
+      "url": "https://deepmind.google/blog/rss.xml",
+      "max": 10,
+      "horas": 336,
+      "secao": "Technology",
+      "ia": true,
+      "obrigatorias": 2
+    },
+    {
+      "nome": "Google AI",
+      "url": "https://blog.google/technology/ai/rss/",
+      "max": 10,
+      "horas": 336,
+      "secao": "Technology",
+      "ia": true,
+      "obrigatorias": 2
+    },
+    {
+      "nome": "Hugging Face",
+      "url": "https://huggingface.co/blog/feed.xml",
+      "max": 10,
+      "horas": 336,
+      "secao": "Technology",
+      "ia": true,
+      "obrigatorias": 2
+    },
+    {
+      "nome": "The Decoder",
+      "url": "https://the-decoder.com/feed/",
+      "max": 14,
+      "horas": 96,
+      "secao": "Technology",
+      "ia": true
+    },
+    {
+      "nome": "Variety",
+      "url": "https://variety.com/feed/",
+      "max": 14,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "Hollywood Reporter",
+      "url": "https://www.hollywoodreporter.com/feed/",
+      "max": 14,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "Deadline",
+      "url": "https://deadline.com/feed/",
+      "max": 14,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "IndieWire",
+      "url": "https://www.indiewire.com/feed/",
+      "max": 12,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "Collider",
+      "url": "https://collider.com/feed/",
+      "max": 12,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "Screen Rant",
+      "url": "https://screenrant.com/feed/",
+      "max": 12,
+      "horas": 96,
+      "secao": "Cinema"
+    },
+    {
+      "nome": "ComingSoon",
+      "url": "https://www.comingsoon.net/feed",
+      "max": 14,
+      "horas": 168,
+      "secao": "Cinema"
     }
   ]
 }
