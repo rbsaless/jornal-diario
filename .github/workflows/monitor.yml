@@ -1,0 +1,52 @@
+name: Monitor de impacto
+
+on:
+  schedule:
+    # a cada 30 minutos, em minuto quebrado para fugir da fila dos horários redondos
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      teste:
+        description: "Teste: gera docs/impacto-teste.html na branch, sem publicar no site nem avisar no Telegram"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency: jornal
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Conferir notícia de impacto
+        run: |
+          if [ "${{ inputs.teste }}" = "true" ]; then
+            python monitor_impacto.py --teste
+          else
+            python monitor_impacto.py
+          fi
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Publicar atualização
+        run: |
+          git config user.name "jornal-bot"
+          git config user.email "jornal-bot@users.noreply.github.com"
+          git add docs
+          git commit -m "Monitor de impacto: $(TZ=America/Sao_Paulo date '+%F %H:%M')" || exit 0
+          git push
+      - name: Avisar no Telegram (só impacto novo)
+        if: ${{ !inputs.teste && hashFiles('.impacto-novo') != '' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          TITULO=$(cat .impacto-novo)
+          curl -s "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_CHAT_ID}" \
+            -d text="BREAKING NEWS no The Morning Paper: ${TITULO} — https://rbsaless.github.io/jornal-diario/"
