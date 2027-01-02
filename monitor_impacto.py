@@ -4,8 +4,9 @@
 A cada 30 minutos lê só os títulos novos das fontes gerais/rápidas (RSS,
 sem IA na triagem: custo zero quando nada acontece). Se um fato de impacto
 aparecer em várias fontes ao mesmo tempo, chama o Gemini uma vez para
-confirmar e escrever a manchete principal nova + as 5 relacionadas da
-coluna da direita da capa. Atualização cirúrgica: só a manchete principal
+confirmar e escrever a manchete principal nova (texto longo de leitura,
+300-450 palavras, + opinião curta dos dois colunistas fixos) e as 5
+relacionadas da coluna da direita da capa. Atualização cirúrgica: só a manchete principal
 e a coluna lateral (5 itens) mudam; o resto da edição fica intacto.
 A próxima edição completa (6h/18h) volta ao fluxo normal e o impacto sai.
 
@@ -174,8 +175,8 @@ def relacionadas(grupo, todos, n=5):
 
 def gemini_impacto(grupo, rel):
     """Uma chamada pequena: confirma impacto e escreve manchete + 5 relacionadas."""
-    itens = grupo["itens"][:10]
-    linhas = "\n".join(f'[{n}] ({i["fonte"]}) {i["titulo"]} :: {i["resumo"][:220]}'
+    itens = grupo["itens"][:14]
+    linhas = "\n".join(f'[{n}] ({i["fonte"]}) {i["titulo"]} :: {(i.get("texto") or i["resumo"])[:550]}'
                        for n, i in enumerate(itens))
     linhas_rel = "\n".join(f'[{n}] ({i["fonte"]}) {i["titulo"]} :: {i["resumo"][:160]}'
                            for n, i in enumerate(rel))
@@ -184,12 +185,13 @@ Decide if this is truly a high-impact event (attack, bombing, invasion, major di
 If it is impact, write in English, impartially (no loaded adjectives, no accusatory verbs, attribute claims, exact names/numbers, only facts below, invent nothing):
 - "titulo": main headline, up to 90 characters
 - "resumo": 3-4 sentences with the latest confirmed facts
-- "detalhe": reading-page text, 90-130 words, 2 short paragraphs separated by a blank line
+- "detalhe": a LONG reading-page text of 300-450 words in 5-7 paragraphs separated by blank lines, built from ALL the event reports below: what happened, where and when, casualties and numbers (attributed to whoever reported them), retaliation or response, reactions from governments and institutions, and what is still unknown or unconfirmed. Only facts from the reports; invent nothing; where sources disagree, say so.
 - "secao": exactly one of World, Brazil, Politics, Economy, Koreas
+- "colunistas": opinion from this newspaper's two fixed columnists, based only on the facts above, right-leaning as the reader knows (skeptical of big government and regulation, pro free markets and fiscal discipline, strong national defense, American interests first, skeptical of international institutions), firm but sober, no insults or slogans. Each: a headline "titulo" up to 90 characters and "texto" of 120-180 words in 2-3 paragraphs. Marcus Hale writes the Washington column (U.S. government, White House, Congress, economy); Victor Kane writes World Conflicts (wars, deterrence, alliances). If the event is outside a columnist's beat, he comments on what it means for his beat.
 - "relacionadas": for each of the 5 side stories below (same event/developments/reactions/context), an impartial English headline up to 90 characters, a 1-sentence summary, a reading-page text of 70-100 words and its own "secao", in the same order
 Classify each side story by its SUBJECT and where the fact happens, never by the source: a Brazilian outlet reporting on a foreign conflict is World, not Brazil; Brazil only when the fact itself is about Brazil. An Iranian embassy story in Seoul is Koreas. Each "secao" is exactly one of World, Brazil, Politics, Economy, Koreas.
 EVERYTHING must be in English, including the reading-page texts: translate any Portuguese source material, never copy it.
-Reply ONLY with JSON: {{"impacto":true,"titulo":"...","resumo":"...","detalhe":"...","secao":"World","relacionadas":[{{"titulo":"...","resumo":"...","detalhe":"...","secao":"World"}}]}}
+Reply ONLY with JSON: {{"impacto":true,"titulo":"...","resumo":"...","detalhe":"...","secao":"World","colunistas":[{{"nome":"Marcus Hale","editoria":"Washington","titulo":"...","texto":"..."}},{{"nome":"Victor Kane","editoria":"World Conflicts","titulo":"...","texto":"..."}}],"relacionadas":[{{"titulo":"...","resumo":"...","detalhe":"...","secao":"World"}}]}}
 If it is NOT impact, reply ONLY: {{"impacto":false}}
 
 EVENT REPORTS:
@@ -225,18 +227,67 @@ def parece_pt(texto):
 
 
 def simular_gemini(grupo, rel):
-    """Resposta simulada para teste local sem chave: usa os títulos reais coletados."""
+    """Resposta simulada para teste local sem chave: monta o texto longo a
+    partir dos resumos reais em inglês coletados e blocos de opinião
+    marcados como simulação (em produção quem escreve é o Gemini)."""
     principal = max(grupo["itens"], key=lambda i: (bool(re.search(r"attack|strike|airstrike", i["titulo"], re.I)) and not gj.PT.search(i["titulo"]), i["_pts"]))
+    frases, vistas = [], set()
+    for i in grupo["itens"]:
+        for f in re.split(r"(?<=[.!?])\s+", i.get("texto") or i["resumo"]):
+            f = f.strip()
+            chave = gj.sem_acento(f)[:60]
+            if len(f) > 40 and chave not in vistas and not parece_pt(f):
+                vistas.add(chave); frases.append(f)
+    paras, atual = [], []
+    for f in frases:
+        atual.append(f)
+        if len(" ".join(atual).split()) >= 70:
+            paras.append(" ".join(atual)); atual = []
+        if len(" ".join(paras).split()) >= 380:
+            break
+    if atual and len(paras) < 7:
+        paras.append(" ".join(atual))
+    opiniao = ("(Local simulation — in production Gemini writes this opinion from the "
+               "confirmed facts.) The facts reported above are now the test: governments "
+               "will be judged by what they do next, not by statements. Deterrence only "
+               "works when adversaries believe there is a cost, and markets, allies and "
+               "voters will all price in the response over the coming days. What matters "
+               "is clarity of purpose, protection of American interests and no blank "
+               "checks written in the heat of the moment.")
     return {"impacto": True, "simulado": True,
             "titulo": principal["titulo"][:90],
             "resumo": principal["resumo"][:420] or principal["titulo"],
-            "detalhe": (principal["resumo"][:420] or principal["titulo"]),
+            "detalhe": "\n\n".join(paras) or principal["titulo"],
             "secao": "Brazil" if "brazil" in entidades(principal["titulo"]) else "World",
+            "colunistas": [
+                {"nome": "Marcus Hale", "editoria": "Washington",
+                 "titulo": "Washington will be judged by what follows", "texto": opiniao},
+                {"nome": "Victor Kane", "editoria": "World Conflicts",
+                 "titulo": "Deterrence is decided in the response", "texto": opiniao}],
             "relacionadas": [{"titulo": i["titulo"][:90], "resumo": i["resumo"][:220],
                               "detalhe": i["resumo"][:420],
                               "secao": ("Koreas" if "korea" in entidades(i["titulo"])
                                         else "Brazil" if "brazil" in entidades(i["titulo"])
                                         else "World")} for i in rel]}
+
+
+COLUNISTAS_FIXOS = [("Marcus Hale", "Washington"), ("Victor Kane", "World Conflicts")]
+
+
+def montar_editorial(resp):
+    """Blocos de opinião dos colunistas p/ o leitor da manchete (campo 'e').
+    Bloco curto ou em português é descartado; sem bloco válido, sai sem opinião."""
+    blocos = []
+    por_nome = {c.get("nome"): c for c in resp.get("colunistas", []) if isinstance(c, dict)}
+    for nome, editoria in COLUNISTAS_FIXOS:
+        c = por_nome.get(nome) or {}
+        texto = (c.get("texto") or "").strip()
+        if len(texto.split()) < 60 or parece_pt(texto):
+            continue
+        titulo = (c.get("titulo") or "").strip()
+        blocos.append(f"{nome} — {editoria}" + (f"\n\n{titulo}" if titulo else "")
+                      + f"\n\n{texto}")
+    return "\n\n".join(blocos)
 
 
 def hero_html(it, selo):
@@ -293,9 +344,19 @@ def aplicar(pagina_html, principal, rel, selo):
                 dados[idx] = {"t": it["titulo"], "r": it["resumo"], "d": it.get("detalhe", ""),
                               "s": it["secao"], "c": gj.cor(it["secao"]), "f": it["fonte"],
                               "h": it.get("hora", ""), "l": it["link"],
-                              "i": it.get("imagem", ""), "v": None, "e": ""}
+                              "i": it.get("imagem", ""), "v": None,
+                              "e": it.get("editorial", "")}
         dados_json = json.dumps(dados, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
         pagina_html = pagina_html[:m.start(2)] + dados_json + pagina_html[m.end(2):]
+    if principal.get("editorial"):  # seção do leitor vira opinião dos colunistas
+        pagina_html = pagina_html.replace("<h4>Editorial</h4>",
+                                          "<h4>Opinion — our columnists</h4>", 1)
+        pagina_html = pagina_html.replace(
+            "Analysis written by AI from the facts in the source's feed. It reflects an "
+            "editorial reading, not reporting. Read the original for the full story.",
+            "Opinion written by AI columnists from the confirmed facts above, from a "
+            "right-leaning perspective. It is analysis, not reporting; the headlines in "
+            "this newspaper are written impartially.", 1)
     return pagina_html
 
 
@@ -369,7 +430,8 @@ def main():
         secao_fato = "World"
     principal_base = max(grupo["itens"], key=lambda i: (bool(i.get("imagem")), i["_pts"]))
     principal = dict(principal_base, titulo=resp["titulo"], resumo=resp["resumo"],
-                     detalhe=resp.get("detalhe", ""), secao=secao_fato)
+                     detalhe=resp.get("detalhe", ""), secao=secao_fato,
+                     editorial=montar_editorial(resp))
     for it, r in zip(rel, resp.get("relacionadas", [])):
         it["titulo"], it["resumo"] = r.get("titulo", ""), r.get("resumo", "")
         it["detalhe"] = r.get("detalhe", "")
@@ -403,12 +465,16 @@ def main():
         for idx, it in enumerate([principal] + rel):
             if idx < len(dados_n.get("itens", [])):
                 dados_n["itens"][idx] = {"t": it["titulo"], "r": it["resumo"],
-                                         "d": it.get("detalhe", ""), "e": "",
+                                         "d": it.get("detalhe", ""),
+                                         "e": it.get("editorial", ""),
                                          "s": it["secao"], "f": it["fonte"]}
         json.dump(dados_n, open(caminho_n, "w", encoding="utf-8"), ensure_ascii=False)
         if novo_evento:  # o workflow avisa no Telegram só em impacto NOVO
             open(os.path.join(RAIZ, ".impacto-novo"), "w").write(principal["titulo"])
     print(f"Manchete de impacto aplicada ({'teste' if teste or simular else 'produção'}): {principal['titulo']}")
+    print(f"Texto principal: {len(principal['detalhe'].split())} palavras; "
+          f"opinião dos colunistas: {len(principal['editorial'].split())} palavras "
+          f"({'Marcus Hale' in principal['editorial']}, {'Victor Kane' in principal['editorial']})")
     print(f"Coluna da direita: {len(rel)} relacionadas ({reais} do mesmo fato). Selo: {selo}")
     print(f"Tempo total da rodada: {time.time() - t0:.1f}s "
           f"(coleta {t_coleta:.1f}s + triagem {t_triagem - t_coleta:.2f}s + Gemini {t_gemini:.1f}s)")
