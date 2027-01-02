@@ -320,8 +320,16 @@ def aplicar(pagina_html, principal, rel, selo):
     for it in [principal] + rel:
         it["hora"] = gj.ha(it.get("quando"), agora)
     novo_hero = hero_html(principal, selo)
-    pagina_html, n = re.subn(r'<article class="ed-hero".*?</article>', lambda m: novo_hero,
-                             pagina_html, count=1, flags=re.S)
+    # Idempotência: remove TODAS as faixas BREAKING NEWS de rodadas
+    # anteriores (senão cada rodada empilha uma faixa nova na capa).
+    pagina_html = re.sub(r'<div style="background:#D7263D[^>]*>.*?</div>', '',
+                         pagina_html, flags=re.S)
+    # Troca o hero junto com os <div> invólucro das rodadas anteriores
+    # (abertos antes do artigo e fechados logo depois dele, antes da
+    # coluna da direita), para não acumular invólucros vazios.
+    pagina_html, n = re.subn(
+        r'(?:<div>)*<article class="ed-hero".*?</article>(?:</div>)*(?=<div class="ed-lado">)',
+        lambda m: novo_hero, pagina_html, count=1, flags=re.S)
     if n != 1:
         raise RuntimeError("manchete principal (ed-hero) não encontrada na capa")
     inicio = pagina_html.find('<div class="ed-lado">')
