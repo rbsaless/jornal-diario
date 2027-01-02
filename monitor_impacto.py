@@ -186,8 +186,9 @@ If it is impact, write in English, impartially (no loaded adjectives, no accusat
 - "resumo": 3-4 sentences with the latest confirmed facts
 - "detalhe": reading-page text, 90-130 words, 2 short paragraphs separated by a blank line
 - "secao": exactly one of World, Brazil, Politics, Economy, Koreas
-- "relacionadas": for each of the 5 side stories below (same event/developments/reactions/context), an impartial English headline up to 90 characters and a 1-sentence summary, in the same order
-Reply ONLY with JSON: {{"impacto":true,"titulo":"...","resumo":"...","detalhe":"...","secao":"World","relacionadas":[{{"titulo":"...","resumo":"..."}}]}}
+- "relacionadas": for each of the 5 side stories below (same event/developments/reactions/context), an impartial English headline up to 90 characters, a 1-sentence summary and a reading-page text of 70-100 words, in the same order
+EVERYTHING must be in English, including the reading-page texts: translate any Portuguese source material, never copy it.
+Reply ONLY with JSON: {{"impacto":true,"titulo":"...","resumo":"...","detalhe":"...","secao":"World","relacionadas":[{{"titulo":"...","resumo":"...","detalhe":"..."}}]}}
 If it is NOT impact, reply ONLY: {{"impacto":false}}
 
 EVENT REPORTS:
@@ -213,6 +214,15 @@ SIDE STORIES (related):
     return {"impacto": False}
 
 
+def parece_pt(texto):
+    """Português de verdade, sem abortar por nome próprio (São Paulo, Rio de Janeiro)."""
+    t = (texto or "").lower()
+    hits = len(re.findall(r"\b(de|do|da|dos|das|em|para|com|que|uma|não|após|sobre|pelo|pela|"
+                          r"foi|foram|segundo|disse|entre|também|ainda)\b", t))
+    acentos = len(re.findall(r"[ãõçáéíóúâêôà]", t))
+    return hits >= 3 or acentos >= 3 or (hits >= 1 and acentos >= 2)
+
+
 def simular_gemini(grupo, rel):
     """Resposta simulada para teste local sem chave: usa os títulos reais coletados."""
     principal = max(grupo["itens"], key=lambda i: (bool(re.search(r"attack|strike|airstrike", i["titulo"], re.I)) and not gj.PT.search(i["titulo"]), i["_pts"]))
@@ -221,8 +231,8 @@ def simular_gemini(grupo, rel):
             "resumo": principal["resumo"][:420] or principal["titulo"],
             "detalhe": (principal["texto"][:600] or principal["titulo"]),
             "secao": principal.get("secao", "World"),
-            "relacionadas": [{"titulo": i["titulo"][:90], "resumo": i["resumo"][:220]}
-                             for i in rel]}
+            "relacionadas": [{"titulo": i["titulo"][:90], "resumo": i["resumo"][:220],
+                              "detalhe": i["resumo"][:420]} for i in rel]}
 
 
 def hero_html(it, selo):
@@ -348,12 +358,26 @@ def main():
         json.dump(estado, open(ESTADO, "w", encoding="utf-8"), ensure_ascii=False)
         return
 
+    # seção do FATO (ex.: World p/ conflito internacional), nunca a da fonte;
+    # corpo de leitura só do Gemini, em inglês — nunca o texto cru da fonte
+    secao_fato = gj.canonica(resp.get("secao") or "World")
+    if secao_fato not in SECOES_TRIAGEM:
+        secao_fato = "World"
     principal_base = max(grupo["itens"], key=lambda i: (bool(i.get("imagem")), i["_pts"]))
     principal = dict(principal_base, titulo=resp["titulo"], resumo=resp["resumo"],
-                     detalhe=resp.get("detalhe", ""), secao=gj.canonica(resp.get("secao", "World")))
+                     detalhe=resp.get("detalhe", ""), secao=secao_fato)
     for it, r in zip(rel, resp.get("relacionadas", [])):
-        it["titulo"], it["resumo"] = r.get("titulo", it["titulo"]), r.get("resumo", it["resumo"])
-        it["detalhe"] = it.get("texto", "")[:600]
+        it["titulo"], it["resumo"] = r.get("titulo", ""), r.get("resumo", "")
+        it["detalhe"] = r.get("detalhe", "")
+        it["secao"] = secao_fato
+    for it in [principal] + rel:  # corpo em português ou vazio: usa o resumo em inglês
+        if not it.get("detalhe") or parece_pt(it["detalhe"]):
+            it["detalhe"] = it["resumo"]
+    if not simular and any(parece_pt(it["titulo"]) or parece_pt(it["resumo"])
+                           for it in [principal] + rel):
+        print("Gemini devolveu título/resumo em português. Não publica; fica a capa atual.")
+        json.dump(estado, open(ESTADO, "w", encoding="utf-8"), ensure_ascii=False)
+        return
     selo = f"Updated {agora:%H:%M}"
     origem = os.path.join(RAIZ, "docs", "index.html")
     pagina_html = open(origem, encoding="utf-8").read()
