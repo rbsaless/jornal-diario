@@ -186,9 +186,10 @@ If it is impact, write in English, impartially (no loaded adjectives, no accusat
 - "resumo": 3-4 sentences with the latest confirmed facts
 - "detalhe": reading-page text, 90-130 words, 2 short paragraphs separated by a blank line
 - "secao": exactly one of World, Brazil, Politics, Economy, Koreas
-- "relacionadas": for each of the 5 side stories below (same event/developments/reactions/context), an impartial English headline up to 90 characters, a 1-sentence summary and a reading-page text of 70-100 words, in the same order
+- "relacionadas": for each of the 5 side stories below (same event/developments/reactions/context), an impartial English headline up to 90 characters, a 1-sentence summary, a reading-page text of 70-100 words and its own "secao", in the same order
+Classify each side story by its SUBJECT and where the fact happens, never by the source: a Brazilian outlet reporting on a foreign conflict is World, not Brazil; Brazil only when the fact itself is about Brazil. An Iranian embassy story in Seoul is Koreas. Each "secao" is exactly one of World, Brazil, Politics, Economy, Koreas.
 EVERYTHING must be in English, including the reading-page texts: translate any Portuguese source material, never copy it.
-Reply ONLY with JSON: {{"impacto":true,"titulo":"...","resumo":"...","detalhe":"...","secao":"World","relacionadas":[{{"titulo":"...","resumo":"...","detalhe":"..."}}]}}
+Reply ONLY with JSON: {{"impacto":true,"titulo":"...","resumo":"...","detalhe":"...","secao":"World","relacionadas":[{{"titulo":"...","resumo":"...","detalhe":"...","secao":"World"}}]}}
 If it is NOT impact, reply ONLY: {{"impacto":false}}
 
 EVENT REPORTS:
@@ -229,10 +230,13 @@ def simular_gemini(grupo, rel):
     return {"impacto": True, "simulado": True,
             "titulo": principal["titulo"][:90],
             "resumo": principal["resumo"][:420] or principal["titulo"],
-            "detalhe": (principal["texto"][:600] or principal["titulo"]),
-            "secao": principal.get("secao", "World"),
+            "detalhe": (principal["resumo"][:420] or principal["titulo"]),
+            "secao": "Brazil" if "brazil" in entidades(principal["titulo"]) else "World",
             "relacionadas": [{"titulo": i["titulo"][:90], "resumo": i["resumo"][:220],
-                              "detalhe": i["resumo"][:420]} for i in rel]}
+                              "detalhe": i["resumo"][:420],
+                              "secao": ("Koreas" if "korea" in entidades(i["titulo"])
+                                        else "Brazil" if "brazil" in entidades(i["titulo"])
+                                        else "World")} for i in rel]}
 
 
 def hero_html(it, selo):
@@ -369,7 +373,10 @@ def main():
     for it, r in zip(rel, resp.get("relacionadas", [])):
         it["titulo"], it["resumo"] = r.get("titulo", ""), r.get("resumo", "")
         it["detalhe"] = r.get("detalhe", "")
-        it["secao"] = secao_fato
+        # seção pelo ASSUNTO de cada relacionada, nunca pela fonte
+        # (CNN Brasil sobre conflito estrangeiro = World; embaixada em Seul = Koreas)
+        secao_rel = gj.canonica(r.get("secao") or "")
+        it["secao"] = secao_rel if secao_rel in SECOES_TRIAGEM else secao_fato
     for it in [principal] + rel:  # corpo em português ou vazio: usa o resumo em inglês
         if not it.get("detalhe") or parece_pt(it["detalhe"]):
             it["detalhe"] = it["resumo"]
